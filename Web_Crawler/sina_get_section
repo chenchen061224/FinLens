@@ -1,0 +1,90 @@
+import requests
+from bs4 import BeautifulSoup
+import os
+import csv
+
+# Define the finance sections
+sections = {
+    "zt_d_subject": "https://finance.sina.com.cn/zt_d/subject-1762219330",  # 热门专题
+    "xmzxzbdwyzxlhdj": "https://finance.sina.com.cn/zt_d/xmzxzbdwyzxlhdj",   # 小面专题
+    "A_shares": "https://finance.sina.com.cn/zt_d/subject-1762216940",        # A股专题
+    "main": "http://finance.sina.com.cn/",                                   # 首页
+    "stock": "http://finance.sina.com.cn/stock/",                            # 股票
+    "new_stock": "http://finance.sina.com.cn/stock/newstock/",               # 新股
+    "hk_stock": "https://finance.sina.com.cn/stock/hkstock/",                # 港股
+    "us_stock": "http://finance.sina.com.cn/stock/usstock/",                 # 美股
+    "fund": "http://finance.sina.com.cn/fund/",                              # 基金
+    "future": "http://finance.sina.com.cn/futuremarket/",                    # 期货
+    "forex": "http://finance.sina.com.cn/forex/",                            # 外汇
+    "metal": "http://finance.sina.com.cn/nmetal/",                            # 有色金属
+    "bond": "http://finance.sina.com.cn/bond/",                               # 债券
+    "money": "http://finance.sina.com.cn/money/",                             # 理财
+    "bank": "http://finance.sina.com.cn/money/bank/",                         # 银行
+    "insurance": "http://finance.sina.com.cn/money/insurance/",               # 保险
+    "trust": "http://finance.sina.com.cn/trust/",                              # 信托
+    "medicine": "https://finance.sina.com.cn/stock/medicine/",                # 医药
+    "esg": "https://finance.sina.com.cn/esg/",                                 # ESG
+    "zl": "http://finance.sina.com.cn/zl/",                                     # 资讯
+}
+
+# Create output folder
+output_folder = "./data"
+os.makedirs(output_folder, exist_ok=True)
+
+# Function to scrape news from a given URL
+def get_sina_finance_news_from_url(url):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                      "AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0"
+    }
+    response = requests.get(url, headers=headers)
+    response.encoding = 'utf-8'
+    soup = BeautifulSoup(response.text, 'html.parser')
+    news_list = []
+
+    for a in soup.find_all("a"):
+        title = a.get_text().strip()
+        href = a.get("href")
+        if title and href and href.startswith("http") and "finance.sina.com.cn" in href:
+            news_list.append((title, href))
+
+    # Remove duplicates
+    news_list = list(set(news_list))
+    return news_list
+
+# Function to fetch news for one or more sections
+def fetch_section_news(section_names):
+    if isinstance(section_names, str):
+        section_names = [section_names]  # Convert single section to list
+
+    for section_name in section_names:
+        if section_name not in sections:
+            print(f"Error: Section '{section_name}' not found")
+            continue
+
+        url = sections[section_name]
+        print(f"Fetching news for section: {section_name} ...")
+        news = get_sina_finance_news_from_url(url)
+        
+        if not news:
+            print(f"No news found for section {section_name}")
+            continue
+
+        # Save to CSV
+        file_path = os.path.join(output_folder, f"{section_name}_news.csv")
+        with open(file_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["title", "link"])
+            writer.writerows(news)
+        
+        print(f"{section_name} news saved: {len(news)} items → {file_path}")
+
+# Example: fetch single section
+# fetch_section_news("stock")
+
+# Example: fetch multiple sections
+# fetch_section_news(["stock", "fund", "esg"])
+
+for s in sections:
+    fetch_section_news(s)
