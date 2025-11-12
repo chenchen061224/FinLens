@@ -2,14 +2,15 @@ import requests
 from bs4 import BeautifulSoup
 import os
 import csv
+import time
 
 # Define the finance sections
 sections = {
-    "zt_d_subject": "https://finance.sina.com.cn/zt_d/subject-1762219330",  # 热门专题
-    "xmzxzbdwyzxlhdj": "https://finance.sina.com.cn/zt_d/xmzxzbdwyzxlhdj",   # 小面专题
-    "A_shares": "https://finance.sina.com.cn/zt_d/subject-1762216940",        # A股专题
-    "main": "http://finance.sina.com.cn/",                                   # 首页
-    "stock": "http://finance.sina.com.cn/stock/",                            # 股票
+    #"zt_d_subject": "https://finance.sina.com.cn/zt_d/subject-1762219330",  # 热门专题
+    #"xmzxzbdwyzxlhdj": "https://finance.sina.com.cn/zt_d/xmzxzbdwyzxlhdj",   # 小面专题
+    #"A_shares": "https://finance.sina.com.cn/zt_d/subject-1762216940",        # A股专题
+    #"main": "http://finance.sina.com.cn/",                                   # 首页
+    #"stock": "http://finance.sina.com.cn/stock/",                            # 股票
     "new_stock": "http://finance.sina.com.cn/stock/newstock/",               # 新股
     "hk_stock": "https://finance.sina.com.cn/stock/hkstock/",                # 港股
     "us_stock": "http://finance.sina.com.cn/stock/usstock/",                 # 美股
@@ -31,7 +32,10 @@ sections = {
 output_folder = "./data"
 os.makedirs(output_folder, exist_ok=True)
 
-# Function to scrape news from a given URL
+# Maximum news per section to avoid memory overload
+MAX_NEWS_PER_SECTION = 50
+
+# Function to scrape news list from a section URL
 def get_sina_finance_news_from_url(url):
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -51,34 +55,65 @@ def get_sina_finance_news_from_url(url):
 
     # Remove duplicates
     news_list = list(set(news_list))
-    return news_list
+    return news_list[:MAX_NEWS_PER_SECTION]
 
-# Function to fetch news for one or more sections
+# Function to scrape the news content from a news URL
+def get_news_content(url):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                      "AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0"
+    }
+    try:
+        response = requests.get(url, headers=headers, timeout=10)
+        response.encoding = 'utf-8'
+        soup = BeautifulSoup(response.text, 'html.parser')
+
+        content_div = soup.find("div", class_="article") or soup.find("div", class_="article-content")
+        if content_div:
+            paragraphs = content_div.find_all("p")
+            text = "\n".join(p.get_text().strip() for p in paragraphs)
+            return text
+        return ""
+    except Exception as e:
+        print(f"Failed to fetch content from {url}: {e}")
+        return ""
+
+# Function to fetch news for one or multiple sections
 def fetch_section_news(section_names):
     if isinstance(section_names, str):
-        section_names = [section_names]  # Convert single section to list
+        section_names = [section_names]
 
-    for section_name in section_names:
-        if section_name not in sections:
-            print(f"Error: Section '{section_name}' not found")
-            continue
+    # Output CSV file
+    file_path = os.path.join(output_folder, "sina_finance_news.csv")
+    first_write = not os.path.exists(file_path)
 
-        url = sections[section_name]
-        print(f"Fetching news for section: {section_name} ...")
-        news = get_sina_finance_news_from_url(url)
-        
-        if not news:
-            print(f"No news found for section {section_name}")
-            continue
+    with open(file_path, "a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if first_write:
+            writer.writerow(["section", "title", "content"])  # header
 
-        # Save to CSV
-        file_path = os.path.join(output_folder, f"{section_name}_news.csv")
-        with open(file_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["title", "link"])
-            writer.writerows(news)
-        
-        print(f"{section_name} news saved: {len(news)} items → {file_path}")
+        for section_name in section_names:
+            if section_name not in sections:
+                print(f"Error: Section '{section_name}' not found")
+                continue
+
+            url = sections[section_name]
+            print(f"Fetching news list for section: {section_name} ...")
+            news_list = get_sina_finance_news_from_url(url)
+
+            if not news_list:
+                print(f"No news found for section {section_name}")
+                continue
+
+            # Fetch content for each news item and write immediately
+            for i, (title, link) in enumerate(news_list):
+                content = get_news_content(link)
+                writer.writerow([section_name, title, content])
+                print(f"{section_name}: [{i+1}/{len(news_list)}] {title} fetched")
+                time.sleep(1)  # Wait 1 second to avoid being blocked
+
+    print(f"All sections done. Data saved → {file_path}")
 
 # Example: fetch single section
 # fetch_section_news("stock")
